@@ -1,0 +1,23 @@
+services:
+  db:
+    image: postgres:17
+    container_name: estancias-db
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: ${TZ}
+    ports:
+      # Bound to localhost only so the DB isn't exposed on the network
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      # Run once on first init of an empty data volume, in ascending filename order
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db_data:
