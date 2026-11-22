@@ -62,6 +62,15 @@ docker compose down -v
 docker compose up -d
 ```
 
+## Development seed data
+`seeds/dev-seed.sql` loads sample data: 2 subsidiaries, 4 rooms and 20 employees (1 director, 1 manager per subsidiary, 4 coordinators, 13 employees). It is not a migration and is never run automatically. **Do not run it in production.**
+
+With the database running:
+```bash
+docker compose exec -T db psql -U estancias_user -d estancias < seeds/dev-seed.sql
+```
+All seeded users share the password `Password123!` and use emails like `director@seed.example.com`. Running it again skips existing rows.
+
 ## Data persistence
 
 Data is stored in the named volume `db_data`. It survives `docker compose down` and is only removed with `-v`.
