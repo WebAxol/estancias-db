@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------
--- Seed roles. Permissions are not assigned yet (RolePermission stays empty).
+-- Seed roles. Permissions are assigned in 004-seed-role-permissions.sql.
 -- Identity order: Employee=1 (base), Coordinator=2, Manager=3, Director=4
 -- ---------------------------------------------------------------
 INSERT INTO Role (name, description) VALUES
