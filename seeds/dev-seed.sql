@@ -14,7 +14,10 @@
 --   6 subsidiaries, each with 3 to 5 rooms
 --   per subsidiary, 15 to 20 employees: 1 Encargado (Manager),
 --     1 Coordinator per room and the rest regular Employees
+--   each seeded subsidiary has latitude and longitude (needs migration 016)
 --   2 schedules, Morning and Afternoon, Monday to Friday
+--   6 capacitations (training courses) for every subsidiary except Null (id 0),
+--     including subsidiaries that existed before this script ran
 -- Rooms and schedules are assigned at random. The generator is seeded
 -- (setseed), so a fresh database always gets the same data.
 -- The Encargado, every Coordinator and every Employee belong to a room of
@@ -47,9 +50,28 @@ DECLARE
         'Ortega','Herrera','Salas','Navarro','Flores','Reyes','Cruz','Ramos','Medina','Aguilar'];
     cities TEXT[] := ARRAY[
         'Monterrey','Guadalajara','Ciudad de Mexico','Puebla','Queretaro','Merida'];
+    lats DOUBLE PRECISION[] := ARRAY[25.6866, 20.6597, 19.4326, 19.0414, 20.5888, 20.9674];
+    lngs DOUBLE PRECISION[] := ARRAY[-100.3161, -103.3496, -99.1332, -98.2063, -100.3899, -89.5926];
     streets TEXT[] := ARRAY[
         'Av. Constitucion 100','Av. Vallarta 200','Paseo de la Reforma 300',
         'Blvd. Atlixco 400','Av. Universidad 500','Calle 60 600'];
+    course_names TEXT[] := ARRAY[
+        'Primeros auxilios pediatricos',
+        'Proteccion civil y evacuacion',
+        'Higiene y manejo de alimentos',
+        'Desarrollo infantil temprano',
+        'Prevencion y deteccion de maltrato infantil',
+        'Inclusion de ninos con discapacidad'];
+    course_descs TEXT[] := ARRAY[
+        'Atencion inicial de lesiones, atragantamiento y RCP en lactantes y ninos.',
+        'Plan de emergencia, rutas de evacuacion, simulacros y uso de extintores.',
+        'Preparacion segura de alimentos, control de alergias y limpieza de areas de comida.',
+        'Etapas del desarrollo de 0 a 4 anos y actividades de estimulacion por edad.',
+        'Senales de alerta, protocolo de reporte y obligaciones legales del personal.',
+        'Adaptacion de actividades y comunicacion con ninos con necesidades especiales.'];
+    course_start INT[] := ARRAY[-60, -14, -7, 0, 14, 30];  -- days from today
+    course_days  INT[] := ARRAY[ 30,  30, 21, 30, 30, 45];  -- days until due_at
+    creator_id  INT;
     director_id INT;
     sched_ids   INT[];
     meta_id     INT;
@@ -97,8 +119,8 @@ BEGIN
             CONTINUE;
         END IF;
 
-        INSERT INTO Subsidiary (name, direction)
-        VALUES ('Seed ' || cities[s], streets[s] || ', ' || cities[s])
+        INSERT INTO Subsidiary (name, direction, latitude, longitude)
+        VALUES ('Seed ' || cities[s], streets[s] || ', ' || cities[s], lats[s], lngs[s])
         RETURNING uniqueId INTO sub_id;
 
         n_rooms := 3 + floor(random() * 3)::INT;               -- 3 to 5
@@ -141,6 +163,12 @@ BEGIN
         ) WHERE subsidiary_id = sub_id;
     END LOOP;
 
+    -- Coordinates for seeded subsidiaries that existed before they were added.
+    FOR s IN 1..array_length(cities, 1) LOOP
+        UPDATE Subsidiary SET latitude = lats[s], longitude = lngs[s]
+        WHERE name = 'Seed ' || cities[s] AND latitude IS NULL AND longitude IS NULL;
+    END LOOP;
+
     -- Random schedule for every seeded employee that has none yet.
     UPDATE Employee
     SET schedule_id = sched_ids[1 + floor(random() * 2)::INT]
@@ -157,6 +185,30 @@ BEGIN
               ORDER BY md5(e.id::TEXT || name) LIMIT 1)
     END
     WHERE e.email LIKE '%@seed.example.com' AND e.roleId IN (1, 2, 3) AND e.personnel_type_id = 0;
+
+    -- Capacitations: the same catalog for every real subsidiary (not the Null one, id 0).
+    -- Created by the subsidiary's Encargado, or by a Director if it has none.
+    -- Dates are relative to today: some courses are over, some running, some upcoming.
+    -- A course that already exists in a subsidiary (same name) is skipped.
+    FOR sub_id IN SELECT uniqueId FROM Subsidiary WHERE uniqueId <> 0 ORDER BY uniqueId LOOP
+        SELECT id INTO creator_id FROM Employee
+        WHERE subsidiary_id = sub_id AND roleId = 3 ORDER BY id LIMIT 1;
+        creator_id := COALESCE(creator_id, director_id);
+
+        FOR k IN 1..array_length(course_names, 1) LOOP
+            IF NOT EXISTS (
+                SELECT 1 FROM Capacitation WHERE subsidiary_id = sub_id AND name = course_names[k]
+            ) THEN
+                INSERT INTO RecordMetadata (created_by, lastly_updated_by)
+                VALUES (creator_id, creator_id) RETURNING id INTO meta_id;
+                INSERT INTO Capacitation (record_meta_id, name, description, subsidiary_id, starts_at, due_at)
+                VALUES (meta_id, course_names[k], course_descs[k], sub_id,
+                        CURRENT_DATE + course_start[k],
+                        CURRENT_DATE + course_start[k] + course_days[k]);
+            END IF;
+        END LOOP;
+    END LOOP;
+
     -- Integrity checks. Any failure aborts and rolls back the whole script.
     IF EXISTS (
         SELECT 1 FROM Employee e JOIN Room r ON r.uniqueId = e.room_id
@@ -177,6 +229,13 @@ BEGIN
         )
     ) THEN
         RAISE EXCEPTION 'seed check failed: room or employee counts out of range';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM Subsidiary s
+        WHERE s.uniqueId <> 0
+          AND (SELECT count(*) FROM Capacitation c WHERE c.subsidiary_id = s.uniqueId) < 5
+    ) THEN
+        RAISE EXCEPTION 'seed check failed: a subsidiary has fewer than 5 capacitations';
     END IF;
 END
 $seed$;
