@@ -18,6 +18,8 @@
 --   2 schedules, Morning and Afternoon, Monday to Friday
 --   6 capacitations (training courses) for every subsidiary except Null (id 0),
 --     including subsidiaries that existed before this script ran
+--   3 incidents for every subsidiary except Null (id 0), each linked to 1 to 3
+--     of its employees (EmployeeIncident)
 -- Rooms and schedules are assigned at random. The generator is seeded
 -- (setseed), so a fresh database always gets the same data.
 -- The Encargado, every Coordinator and every Employee belong to a room of
@@ -71,6 +73,17 @@ DECLARE
         'Adaptacion de actividades y comunicacion con ninos con necesidades especiales.'];
     course_start INT[] := ARRAY[-60, -14, -7, 0, 14, 30];  -- days from today
     course_days  INT[] := ARRAY[ 30,  30, 21, 30, 30, 45];  -- days until due_at
+    inc_types TEXT[] := ARRAY['Safety', 'Shift incident', 'Conduct'];
+    inc_descs TEXT[] := ARRAY[
+        'Un nino se cayo del juego del patio y se aplico primeros auxilios.',
+        'Cambio de turno sin relevo: la sala quedo con personal insuficiente por 30 minutos.',
+        'Trato inadecuado hacia un nino durante la hora de comida.'];
+    inc_person_descs TEXT[] := ARRAY[
+        'Presencio la caida y atendio al nino.',
+        'Involucrado en el cambio de turno.',
+        'Mencionado en el reporte por la coordinacion.'];
+    inc_days INT[] := ARRAY[3, 10, 20];  -- days ago
+    inc_id      INT;
     creator_id  INT;
     director_id INT;
     sched_ids   INT[];
@@ -209,6 +222,34 @@ BEGIN
         END LOOP;
     END LOOP;
 
+    -- Incidents: 3 per real subsidiary, each involving 1 to 3 of its employees.
+    -- Registered by the subsidiary's first Coordinator (or its Encargado). Involved
+    -- employees are picked by a fixed order, so the data is the same on every run.
+    -- An incident with the same description in a subsidiary is skipped.
+    FOR sub_id IN SELECT uniqueId FROM Subsidiary WHERE uniqueId <> 0 ORDER BY uniqueId LOOP
+        SELECT id INTO creator_id FROM Employee
+        WHERE subsidiary_id = sub_id AND roleId IN (2, 3) ORDER BY roleId, id LIMIT 1;
+        CONTINUE WHEN creator_id IS NULL;
+        FOR k IN 1..array_length(inc_types, 1) LOOP
+            IF NOT EXISTS (
+                SELECT 1 FROM Incident WHERE subsidiary_id = sub_id AND description = inc_descs[k]
+            ) THEN
+                INSERT INTO RecordMetadata (created_by, lastly_updated_by)
+                VALUES (creator_id, creator_id) RETURNING id INTO meta_id;
+                INSERT INTO Incident (record_meta_id, type, subsidiary_id, occurred_at, description)
+                VALUES (meta_id,
+                        (SELECT id FROM IncidentType WHERE name = inc_types[k]),
+                        sub_id, CURRENT_TIMESTAMP - make_interval(days => inc_days[k]), inc_descs[k])
+                RETURNING id INTO inc_id;
+                -- k = 1 involves 1 employee, k = 2 involves 2, k = 3 involves 3.
+                INSERT INTO EmployeeIncident (incidentId, employeeId, description)
+                SELECT inc_id, p.id, inc_person_descs[k]
+                FROM (SELECT id FROM Employee
+                      WHERE subsidiary_id = sub_id AND roleId = 1
+                      ORDER BY id OFFSET (k - 1) * 3 LIMIT k) AS p;
+            END IF;
+        END LOOP;
+    END LOOP;
     -- Integrity checks. Any failure aborts and rolls back the whole script.
     IF EXISTS (
         SELECT 1 FROM Employee e JOIN Room r ON r.uniqueId = e.room_id
@@ -236,6 +277,16 @@ BEGIN
           AND (SELECT count(*) FROM Capacitation c WHERE c.subsidiary_id = s.uniqueId) < 5
     ) THEN
         RAISE EXCEPTION 'seed check failed: a subsidiary has fewer than 5 capacitations';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM Subsidiary s
+        WHERE s.uniqueId <> 0 AND (
+            SELECT count(DISTINCT i.id) FROM Incident i
+            JOIN EmployeeIncident ei ON ei.incidentId = i.id
+            WHERE i.subsidiary_id = s.uniqueId
+        ) < 2
+    ) THEN
+        RAISE EXCEPTION 'seed check failed: a subsidiary has fewer than 2 incidents with employees';
     END IF;
 END
 $seed$;
