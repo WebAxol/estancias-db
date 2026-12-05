@@ -63,7 +63,7 @@ CREATE UNIQUE INDEX ux_employee_email_lower ON Employee (lower(email));
 -- Without it changed_by stays NULL.
 -- ---------------------------------------------------------------
 CREATE TYPE employee_change_type AS ENUM
-    ('HIRED', 'TRANSFERRED', 'ROLE_CHANGED', 'TERMINATED', 'REINSTATED');
+    ('HIRED', 'TRANSFERRED', 'ROLE_CHANGED', 'EXEMPLEADO', 'REINSTATED');
 
 CREATE TABLE EmployeeChange (
     id                 INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -112,7 +112,7 @@ BEGIN
         INSERT INTO EmployeeChange
             (employee_id, change_type, from_subsidiary_id, from_room_id, from_role_id,
              effective_date, changed_by)
-        VALUES (NEW.id, 'TERMINATED', NEW.subsidiary_id, NEW.room_id, NEW.roleId,
+        VALUES (NEW.id, 'EXEMPLEADO', NEW.subsidiary_id, NEW.room_id, NEW.roleId,
                 NEW.terminated_at, actor);
     ELSIF OLD.terminated_at IS NOT NULL AND NEW.terminated_at IS NULL THEN
         INSERT INTO EmployeeChange

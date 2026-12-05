@@ -22,7 +22,7 @@ CREATE INDEX ix_employee_change_employee ON EmployeeChange (employee_id);
 CREATE INDEX ix_employee_change_report
     ON EmployeeChange (to_subsidiary_id, effective_date) WHERE change_type = 'HIRED';
 CREATE INDEX ix_employee_change_report_exit
-    ON EmployeeChange (from_subsidiary_id, effective_date) WHERE change_type = 'TERMINATED';
+    ON EmployeeChange (from_subsidiary_id, effective_date) WHERE change_type = 'EXEMPLEADO';
 
 -- Attendance. The unique indexes of 007 already cover (employee_id, work_date).
 CREATE INDEX ix_assistance_room_day ON AssistanceRecord (room_id, work_date);
